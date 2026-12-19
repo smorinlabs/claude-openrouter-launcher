@@ -22,6 +22,41 @@ test:
 # run the full local verification suite
 all: lint test
 
+# lint GitHub Actions workflows
+check-workflows:
+    @command -v actionlint >/dev/null 2>&1 || { echo "missing required tool: actionlint (brew install actionlint)" >&2; exit 1; }
+    actionlint
+
+# run local CI parity checks (override via LOCAL_CI_OS_OVERRIDE=Linux|Darwin; pass --dry-run to preview)
+[positional-arguments]
+ci-local *args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dry_run=0
+    for arg in "$@"; do
+        case "$arg" in
+            --dry-run) dry_run=1 ;;
+            *) echo "Unknown option for ci-local: $arg (supported: --dry-run)" >&2; exit 2 ;;
+        esac
+    done
+    raw_os="${LOCAL_CI_OS_OVERRIDE:-$(uname -s)}"
+    case "$raw_os" in
+        Darwin|darwin|macOS|macos) target_os="macos" ;;
+        Linux|linux)               target_os="linux" ;;
+        *) echo "Unsupported OS for ci-local: ${raw_os}" >&2; exit 1 ;;
+    esac
+    echo "[ci-local] target_os=${target_os} (portable suite)"
+    if [ "$dry_run" -eq 1 ]; then
+        echo "[ci-local] dry-run:"
+        echo "  - make check DEPS=\"curl jq shellcheck just actionlint\""
+        echo "  - just check-workflows"
+        echo "  - just all"
+        exit 0
+    fi
+    make check DEPS="curl jq shellcheck just actionlint"
+    just check-workflows
+    just all
+
 # one-time: create your OpenRouter cc-fusion preset (pass --key/--key-file as needed)
 setup *args:
     ./setup.sh "$@"
