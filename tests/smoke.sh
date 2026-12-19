@@ -206,7 +206,7 @@ if [ "$ds_default" = "deepseek/deepseek-v3.2" ]; then ok "--profile model alias 
 if bin/claude-openrouter --show-settings --profile fusion --backend foo >/dev/null 2>&1; then bad "profile+backend mutually exclusive"; else ok "profile+backend mutually exclusive"; fi
 
 # 15. no args (non-TTY) prints help and exits 0
-if out_help="$(bin/claude-openrouter </dev/null 2>&1)" && printf '%s' "$out_help" | grep -q 'claude-openrouter'; then ok "no-args help (exit 0)"; else bad "no-args help"; fi
+if out_help="$(bin/claude-openrouter </dev/null 2>&1)" && grep -q 'claude-openrouter' <<< "$out_help"; then ok "no-args help (exit 0)"; else bad "no-args help"; fi
 
 # 16. -h prints help
 h_out="$(bin/claude-openrouter -h 2>/dev/null || true)"
@@ -461,7 +461,8 @@ PATH="$presetbin:$PATH" PRESET_BODY_LOG="$preset_body_log" XDG_CONFIG_HOME="$pre
 preset_rc=$?
 if [ "$preset_rc" -eq 0 ] \
   && [ -f "$preset_state/claude-openrouter/presets/cc-glm-fireworks.json" ] \
-  && jq -rc 'select(.model=="z-ai/glm-5.2") | .provider.only' "$preset_body_log" 2>/dev/null | grep -q fireworks; then
+  && pins="$(jq -rc 'select(.model=="z-ai/glm-5.2") | .provider.only' "$preset_body_log" 2>/dev/null)" \
+  && grep -q fireworks <<< "$pins"; then
   ok "setup creates provider-pinned preset"
 else
   bad "setup creates provider-pinned preset" "rc=$preset_rc"
@@ -540,6 +541,20 @@ fi
 
 make_setup_dry="$(make -n setup ARGS='--key-file /tmp/key' 2>&1 || true)"
 if [[ "$make_setup_dry" == *'./setup.sh --key-file /tmp/key'* ]]; then ok "make setup forwards ARGS"; else bad "make setup forwards ARGS" "$make_setup_dry"; fi
+
+ci_linux_dry="$(LOCAL_CI_OS_OVERRIDE=Linux just ci-local --dry-run 2>&1 || true)"
+ci_darwin_dry="$(LOCAL_CI_OS_OVERRIDE=Darwin just ci-local --dry-run 2>&1 || true)"
+ci_bad_arg_rc=0
+just ci-local --unknown >/dev/null 2>&1 || ci_bad_arg_rc=$?
+ci_bad_os_rc=0
+LOCAL_CI_OS_OVERRIDE=Plan9 just ci-local --dry-run >/dev/null 2>&1 || ci_bad_os_rc=$?
+if [[ "$ci_linux_dry" == *'target_os=linux'* && "$ci_linux_dry" == *'just all'* ]] \
+  && [[ "$ci_darwin_dry" == *'target_os=macos'* && "$ci_darwin_dry" == *'just check-workflows'* ]] \
+  && [ "$ci_bad_arg_rc" -eq 2 ] && [ "$ci_bad_os_rc" -eq 1 ]; then
+  ok "just ci-local dry-run, OS override, and error codes"
+else
+  bad "just ci-local dry-run, OS override, and error codes" "arg_rc=$ci_bad_arg_rc os_rc=$ci_bad_os_rc"
+fi
 
 install_home="$tmpstate/install-home"
 mkdir -p "$install_home"
@@ -857,10 +872,10 @@ if [[ "$p_out" == *$'Remote source: OpenRouter account for the resolved API key'
    && "$p_out" == *"Inspect an unlinked preset:"* \
    && "$p_out" == *"Synchronize a missing preset:"* \
    && "$p_out" != *"https://openrouter.ai/settings/presets"* ]] \
-  && printf '%s\n' "$p_out" | grep -Eq '^PRESET SLUG +OPENROUTER +LOCAL PROFILE +LINK STATE$' \
-  && printf '%s\n' "$p_out" | grep -Eq '^cc-fusion +present +fusion +linked$' \
-  && printf '%s\n' "$p_out" | grep -Eq '^cc-glm-fireworks +missing +glm-fireworks +missing from OpenRouter$' \
-  && printf '%s\n' "$p_out" | grep -Eq '^cc-orphan +present +\(none\) +not linked to this config$' \
+  && grep -Eq '^PRESET SLUG +OPENROUTER +LOCAL PROFILE +LINK STATE$' <<< "$p_out" \
+  && grep -Eq '^cc-fusion +present +fusion +linked$' <<< "$p_out" \
+  && grep -Eq '^cc-glm-fireworks +missing +glm-fireworks +missing from OpenRouter$' <<< "$p_out" \
+  && grep -Eq '^cc-orphan +present +\(none\) +not linked to this config$' <<< "$p_out" \
   && [ "$(printf '%s\n' "$p_out" | grep -n '^cc-' | cut -d: -f2-)" = \
        $'cc-fusion         present     fusion         linked\ncc-glm-fireworks  missing     glm-fireworks  missing from OpenRouter\ncc-orphan         present     (none)         not linked to this config' ]; then
   ok "presets: unified remote/local inventory"
@@ -1406,7 +1421,7 @@ if [ -f completions/_claude-openrouter ]; then
   else
     note "completion: valid zsh syntax" "skipped (zsh not installed)"
   fi
-  if head -1 completions/_claude-openrouter | grep -q '^#compdef claude-openrouter$'; then
+  if first_line="$(head -1 completions/_claude-openrouter)" && grep -q '^#compdef claude-openrouter$' <<< "$first_line"; then
     ok "completion: #compdef tag"
   else
     bad "completion: #compdef tag" "$(head -1 completions/_claude-openrouter)"
