@@ -461,7 +461,8 @@ PATH="$presetbin:$PATH" PRESET_BODY_LOG="$preset_body_log" XDG_CONFIG_HOME="$pre
 preset_rc=$?
 if [ "$preset_rc" -eq 0 ] \
   && [ -f "$preset_state/claude-openrouter/presets/cc-glm-fireworks.json" ] \
-  && grep -q fireworks < <(jq -rc 'select(.model=="z-ai/glm-5.2") | .provider.only' "$preset_body_log" 2>/dev/null); then
+  && pins="$(jq -rc 'select(.model=="z-ai/glm-5.2") | .provider.only' "$preset_body_log" 2>/dev/null)" \
+  && grep -q fireworks <<< "$pins"; then
   ok "setup creates provider-pinned preset"
 else
   bad "setup creates provider-pinned preset" "rc=$preset_rc"
@@ -540,6 +541,20 @@ fi
 
 make_setup_dry="$(make -n setup ARGS='--key-file /tmp/key' 2>&1 || true)"
 if [[ "$make_setup_dry" == *'./setup.sh --key-file /tmp/key'* ]]; then ok "make setup forwards ARGS"; else bad "make setup forwards ARGS" "$make_setup_dry"; fi
+
+ci_linux_dry="$(LOCAL_CI_OS_OVERRIDE=Linux just ci-local --dry-run 2>&1 || true)"
+ci_darwin_dry="$(LOCAL_CI_OS_OVERRIDE=Darwin just ci-local --dry-run 2>&1 || true)"
+ci_bad_arg_rc=0
+just ci-local --unknown >/dev/null 2>&1 || ci_bad_arg_rc=$?
+ci_bad_os_rc=0
+LOCAL_CI_OS_OVERRIDE=Plan9 just ci-local --dry-run >/dev/null 2>&1 || ci_bad_os_rc=$?
+if [[ "$ci_linux_dry" == *'target_os=linux'* && "$ci_linux_dry" == *'just all'* ]] \
+  && [[ "$ci_darwin_dry" == *'target_os=macos'* && "$ci_darwin_dry" == *'just check-workflows'* ]] \
+  && [ "$ci_bad_arg_rc" -eq 2 ] && [ "$ci_bad_os_rc" -eq 1 ]; then
+  ok "just ci-local dry-run, OS override, and error codes"
+else
+  bad "just ci-local dry-run, OS override, and error codes" "arg_rc=$ci_bad_arg_rc os_rc=$ci_bad_os_rc"
+fi
 
 install_home="$tmpstate/install-home"
 mkdir -p "$install_home"
@@ -1406,7 +1421,7 @@ if [ -f completions/_claude-openrouter ]; then
   else
     note "completion: valid zsh syntax" "skipped (zsh not installed)"
   fi
-  if grep -q '^#compdef claude-openrouter$' < <(head -1 completions/_claude-openrouter); then
+  if first_line="$(head -1 completions/_claude-openrouter)" && grep -q '^#compdef claude-openrouter$' <<< "$first_line"; then
     ok "completion: #compdef tag"
   else
     bad "completion: #compdef tag" "$(head -1 completions/_claude-openrouter)"
